@@ -24,4 +24,4 @@ supports_export_browser = true
 [template_binding]
 template_commit = "e0e11ecb1b38e202116d9806887363848629d439"
 template_contract_spec = "template/1"
-cargo_lock_digest = "sha256:21112a84d412b18aa2f8fe0eeea206b026771ef827798ce02f43bbefb33fa4fe"
+cargo_lock_digest = "sha256:1de0b8f5a22ce8c6787ad281ba8911db9ff3a5d1d03cb2d4797d4a4fd0aaeab2"
