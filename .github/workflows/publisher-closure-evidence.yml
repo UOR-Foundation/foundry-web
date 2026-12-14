@@ -1,0 +1,73 @@
+# Evidence-only branch. Never merge this workflow.
+name: dependency closure evidence
+on:
+  push:
+    branches: [ci/52-closure-evidence]
+permissions:
+  contents: read
+jobs:
+  closure:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 12a22ba5abe273bd527fa9e993185c03c0f55a6c
+          persist-credentials: false
+      - name: Acquire locked inputs, then prove offline closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 12a22ba5abe273bd527fa9e993185c03c0f55a6c
+          image=$(node -p 'JSON.parse(require("fs").readFileSync("prismpm.lock")).sdk_image')
+          test "$image" = ghcr.io/uor-foundation/prismpm-sdk-candidate@sha256:60226bc791d4c0e5613402a6be7e63f4963d3faf7f327befcf56fc0e41d0ce21
+          docker pull "$image"
+          # Keep the SDK entrypoint's writable Cargo environment in the same
+          # shell for acquisition and the subsequent network-isolated build.
+          cid=$(docker run -d --network bridge --user "$(id -u):$(id -g)" \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$PWD:$PWD" --workdir "$PWD" \
+            --env HOME=/tmp/prismpm-home --env PRISMPM_EPHEMERAL_HOME=1 \
+            --tmpfs /tmp:rw,exec,nosuid,size=4g \
+            "$image" bash -euc '
+              test -w "${CARGO_HOME:-$HOME/.cargo}"
+              cargo fetch --locked
+              just template-check
+              cargo deny --all-features check
+              touch /tmp/closure-ready
+              for attempt in $(seq 1 120); do
+                test ! -f /tmp/closure-go || break
+                sleep 1
+              done
+              test -f /tmp/closure-go
+              node -e "if (Object.keys(require(\"os\").networkInterfaces()).some(x => x !== \"lo\")) process.exit(1)"
+              test ! -S /var/run/docker.sock
+              export CARGO_NET_OFFLINE=true
+              cargo metadata --locked --offline --format-version 1 >/tmp/closure-metadata.json
+              cargo test --locked --offline --workspace --no-run
+              digest=$(sha256sum Cargo.lock | cut -d" " -f1)
+              test "$(printf %s "$digest" | wc -c)" = 64
+              sed -i "s/^cargo_lock_digest = .*/cargo_lock_digest = \"sha256:$digest\"/" model/publisher_sdk.toml
+              just model-write
+              cargo test --locked --offline -p repo-conformance --test publisher_sdk
+              sha256sum Cargo.lock model/publisher_sdk.toml CONFORMANCE.md
+            ')
+          trap 'docker logs "$cid"; docker rm -f "$cid" >/dev/null' EXIT
+          for attempt in $(seq 1 1200); do
+            if docker exec "$cid" test -f /tmp/closure-ready; then break; fi
+            test "$(docker inspect --format '{{.State.Running}}' "$cid")" = true
+            sleep 1
+          done
+          docker exec "$cid" test -f /tmp/closure-ready
+          docker network disconnect bridge "$cid"
+          test "$(docker inspect --format '{{len .NetworkSettings.Networks}}' "$cid")" = 0
+          docker exec "$cid" touch /tmp/closure-go
+          test "$(docker wait "$cid")" = 0
+          git diff --check HEAD --
+          git diff --name-only HEAD --
+          git diff HEAD -- model/publisher_sdk.toml CONFORMANCE.md
+          test -z "$(git diff --name-only HEAD -- | grep -v -E '^(model/publisher_sdk.toml|CONFORMANCE.md)$' || true)"
