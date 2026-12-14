@@ -56,7 +56,7 @@ fn publisher_sdk_verifies_multi_arch_and_export_browser_pw_01() {
     let lock = std::fs::read(root.join("Cargo.lock")).expect("Cargo.lock is readable");
     let actual_digest = lock_digest(&lock);
     PublisherSdkEngine::verify_offline_closure(cfg, &actual_digest)
-    .expect("Cargo.lock digest matches");
+        .expect("Cargo.lock digest matches");
 }
 
 #[test]
