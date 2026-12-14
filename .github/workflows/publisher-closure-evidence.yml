@@ -16,13 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 12a22ba5abe273bd527fa9e993185c03c0f55a6c
+          ref: f6593b8a57588a079621272a500e92495b44d648
           persist-credentials: false
       - name: Acquire locked inputs, then prove offline closure
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 12a22ba5abe273bd527fa9e993185c03c0f55a6c
+          test "$(git rev-parse HEAD)" = f6593b8a57588a079621272a500e92495b44d648
           image=$(node -p 'JSON.parse(require("fs").readFileSync("prismpm.lock")).sdk_image')
           test "$image" = ghcr.io/uor-foundation/prismpm-sdk-candidate@sha256:60226bc791d4c0e5613402a6be7e63f4963d3faf7f327befcf56fc0e41d0ce21
           docker pull "$image"
@@ -53,6 +53,8 @@ jobs:
               test "$(printf %s "$digest" | wc -c)" = 64
               sed -i "s/^cargo_lock_digest = .*/cargo_lock_digest = \"sha256:$digest\"/" model/publisher_sdk.toml
               just model-write
+              cargo fmt --all -- --check
+              cargo clippy --locked --offline -p repo-conformance --all-targets -- -D warnings
               cargo test --locked --offline -p repo-conformance --test publisher_sdk
               sha256sum Cargo.lock model/publisher_sdk.toml CONFORMANCE.md
             ')

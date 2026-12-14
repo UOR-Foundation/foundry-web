@@ -2,6 +2,15 @@
 
 use repo_model::{Model, PublisherSdkEngine, PublisherSdkError};
 use sha2::{Digest, Sha256};
+use std::fmt::Write;
+
+fn lock_digest(lock: &[u8]) -> String {
+    let mut value = String::from("sha256:");
+    for byte in &Sha256::digest(lock) {
+        write!(&mut value, "{byte:02x}").expect("write to String");
+    }
+    value
+}
 
 /// PW-01: The publisher SDK and template boundary enforces immutable multi-architecture
 /// OCI SDK verification across linux/amd64 and linux/arm64, approved export-browser
@@ -45,7 +54,7 @@ fn publisher_sdk_verifies_multi_arch_and_export_browser_pw_01() {
 
     // 3. Offline dependency closure
     let lock = std::fs::read(root.join("Cargo.lock")).expect("Cargo.lock is readable");
-    let actual_digest = format!("sha256:{:x}", Sha256::digest(&lock));
+    let actual_digest = lock_digest(&lock);
     PublisherSdkEngine::verify_offline_closure(cfg, &actual_digest)
     .expect("Cargo.lock digest matches");
 }
@@ -99,7 +108,7 @@ fn cargo_lock_mismatch_fails_closure() {
 
     let mut lock = std::fs::read(root.join("Cargo.lock")).expect("Cargo.lock is readable");
     lock.push(b'\n');
-    let tampered_digest = format!("sha256:{:x}", Sha256::digest(&lock));
+    let tampered_digest = lock_digest(&lock);
     let res = PublisherSdkEngine::verify_offline_closure(cfg, &tampered_digest);
     assert!(matches!(res, Err(PublisherSdkError::DigestMismatch(_))));
 }
