@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 repo-model = { workspace = true }
+sha2 = "0.11.0"
 
 [lints]
 workspace = true
